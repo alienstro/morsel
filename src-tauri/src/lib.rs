@@ -290,6 +290,13 @@ fn on_run_event<R: Runtime>(app: &AppHandle<R>, event: tauri::RunEvent) {
                 ExitAction::Wait => api.prevent_exit(),
             }
         }
+        // Every exit ends here: Cmd+Q, the tray quit, the update restart. llama.cpp's Metal device
+        // asserts at process exit if a model is alive, so free them first.
+        tauri::RunEvent::Exit => {
+            if let Some(state) = app.try_state::<AppState>() {
+                state.free_models();
+            }
+        }
         _ => {}
     }
 }

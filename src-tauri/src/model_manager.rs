@@ -61,6 +61,8 @@ pub struct ModelManager<T> {
     /// One generation at a time: llama.cpp must not make two contexts from one model in parallel,
     /// and two contexts do not fit in 8 GB.
     run_lock: Mutex<()>,
+    /// Set by `shutdown`: nothing loads after the process starts to end.
+    closed: AtomicBool,
 }
 
 impl<T: Send + Sync + 'static> ModelManager<T> {
@@ -71,6 +73,7 @@ impl<T: Send + Sync + 'static> ModelManager<T> {
             loaded: Arc::new(Mutex::new(None)),
             generation: Arc::new(AtomicU64::new(0)),
             run_lock: Mutex::new(()),
+            closed: AtomicBool::new(false),
         }
     }
 
@@ -84,6 +87,11 @@ impl<T: Send + Sync + 'static> ModelManager<T> {
     pub fn get(&self, path: &Path) -> Result<Arc<T>> {
         self.generation.fetch_add(1, Ordering::SeqCst);
         let mut slot = self.loaded.lock().expect("model lock");
+        if self.closed.load(Ordering::SeqCst) {
+            // Cancelled, not Invalid: a note job that meets the closing app is marked cancelled
+            // (the user can write it again), not failed with a confusing error.
+            return Err(MorselError::Cancelled);
+        }
         if let Some((loaded_path, model)) = slot.as_ref()
             && loaded_path == path
         {
@@ -117,9 +125,58 @@ impl<T: Send + Sync + 'static> ModelManager<T> {
         *self.loaded.lock().expect("model lock") = None;
     }
 
+    /// Frees the model for good before the process exits: llama.cpp's Metal device asserts at
+    /// exit if a model or context still lives. It waits up to `wait` for a running job to end,
+    /// and no model loads after it. Returns false if a job still held the model at the end.
+    /// A repeat call does not wait again: the first call already gave the job its time.
+    pub fn shutdown(&self, wait: Duration) -> bool {
+        let wait = if self.closed.swap(true, Ordering::SeqCst) {
+            Duration::ZERO
+        } else {
+            wait
+        };
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        let deadline = std::time::Instant::now() + wait;
+        let turn = loop {
+            match self.run_lock.try_lock() {
+                Ok(guard) => break Some(guard),
+                Err(std::sync::TryLockError::Poisoned(e)) => break Some(e.into_inner()),
+                Err(std::sync::TryLockError::WouldBlock) => {
+                    if std::time::Instant::now() >= deadline {
+                        break None;
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
+        };
+        // Free it even if a job still runs: the job drops its own reference when it ends.
+        *self.loaded.lock().expect("model lock") = None;
+        turn.is_some()
+    }
+
     pub fn is_loaded(&self) -> bool {
         self.loaded.lock().expect("model lock").is_some()
     }
+}
+
+/// A model holder that can free its model before the process exits.
+pub trait Shutdown {
+    fn shutdown(&self, wait: Duration) -> bool;
+}
+
+impl<T: Send + Sync + 'static> Shutdown for ModelManager<T> {
+    fn shutdown(&self, wait: Duration) -> bool {
+        ModelManager::shutdown(self, wait)
+    }
+}
+
+/// How long a quit waits for a running generation to end.
+pub const SHUTDOWN_WAIT: Duration = Duration::from_secs(8);
+
+/// Frees every llama.cpp model before the process exits. Call it on every exit path.
+/// Returns true if all models were free at the end.
+pub fn free_all_models(models: &[&dyn Shutdown], wait: Duration) -> bool {
+    models.iter().fold(true, |ok, m| m.shutdown(wait) && ok)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -396,5 +453,138 @@ mod tests {
         cancel.cancel();
         let err = chat.chat(&user("q"), &cancel).await.unwrap_err();
         assert!(matches!(err, crate::types::MorselError::Cancelled));
+    }
+
+    /// Counts the live models, to prove that each one is dropped (freed).
+    struct Tracked(Arc<AtomicUsize>);
+
+    impl Tracked {
+        fn new(live: &Arc<AtomicUsize>) -> Self {
+            live.fetch_add(1, Ordering::SeqCst);
+            Self(live.clone())
+        }
+    }
+
+    impl Drop for Tracked {
+        fn drop(&mut self) {
+            self.0.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    fn tracked(live: Arc<AtomicUsize>) -> ModelManager<Tracked> {
+        ModelManager::new(
+            Box::new(move |_p: &Path| Ok(Arc::new(Tracked::new(&live)))),
+            Duration::from_secs(300),
+        )
+    }
+
+    const WAIT: Duration = Duration::from_millis(500);
+
+    #[test]
+    fn free_all_models_frees_every_loaded_model() {
+        let (live, other) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let (notes, search) = (tracked(live.clone()), tracked(other.clone()));
+        notes.get(Path::new("/n.gguf")).unwrap();
+        search.get(Path::new("/s.gguf")).unwrap();
+        assert!(free_all_models(&[&notes, &search], WAIT));
+        assert_eq!(live.load(Ordering::SeqCst), 0);
+        assert_eq!(other.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn free_all_models_with_nothing_loaded_is_fine_and_can_repeat() {
+        let m = tracked(Arc::new(AtomicUsize::new(0)));
+        assert!(free_all_models(&[&m], WAIT));
+        assert!(free_all_models(&[&m], WAIT));
+    }
+
+    #[test]
+    fn a_model_cannot_load_after_the_shutdown() {
+        let live = Arc::new(AtomicUsize::new(0));
+        let m = tracked(live.clone());
+        assert!(m.shutdown(WAIT));
+        assert!(m.get(Path::new("/m.gguf")).is_err());
+        assert_eq!(live.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn the_shutdown_waits_for_a_running_job_to_end() {
+        let live = Arc::new(AtomicUsize::new(0));
+        let m = Arc::new(tracked(live.clone()));
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let job = {
+            let m = m.clone();
+            std::thread::spawn(move || {
+                m.run(Path::new("/m.gguf"), |_| {
+                    started_tx.send(()).unwrap();
+                    std::thread::sleep(Duration::from_millis(150));
+                    Ok(())
+                })
+            })
+        };
+        started_rx.recv().unwrap();
+        assert!(m.shutdown(Duration::from_secs(5)));
+        job.join().unwrap().unwrap();
+        assert_eq!(live.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn the_shutdown_gives_up_on_a_job_that_does_not_end() {
+        let live = Arc::new(AtomicUsize::new(0));
+        let m = Arc::new(tracked(live.clone()));
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (end_tx, end_rx) = std::sync::mpsc::channel::<()>();
+        let job = {
+            let m = m.clone();
+            std::thread::spawn(move || {
+                m.run(Path::new("/m.gguf"), |_| {
+                    started_tx.send(()).unwrap();
+                    let _ = end_rx.recv();
+                    Ok(())
+                })
+            })
+        };
+        started_rx.recv().unwrap();
+        assert!(!m.shutdown(Duration::from_millis(100)));
+        end_tx.send(()).unwrap();
+        job.join().unwrap().unwrap();
+        // The job's own reference ended with it, so nothing stays loaded.
+        assert_eq!(live.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn a_second_shutdown_does_not_wait_again_for_a_stuck_job() {
+        let m = Arc::new(tracked(Arc::new(AtomicUsize::new(0))));
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (end_tx, end_rx) = std::sync::mpsc::channel::<()>();
+        let job = {
+            let m = m.clone();
+            std::thread::spawn(move || {
+                m.run(Path::new("/m.gguf"), |_| {
+                    started_tx.send(()).unwrap();
+                    let _ = end_rx.recv();
+                    Ok(())
+                })
+            })
+        };
+        started_rx.recv().unwrap();
+        assert!(!m.shutdown(Duration::from_millis(100)));
+        let start = std::time::Instant::now();
+        assert!(!m.shutdown(Duration::from_secs(5)));
+        assert!(start.elapsed() < Duration::from_secs(1));
+        end_tx.send(()).unwrap();
+        job.join().unwrap().unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_idle_unload_still_works_and_the_model_loads_again() {
+        let loads = Arc::new(AtomicUsize::new(0));
+        let m = manager(loads.clone());
+        m.get(Path::new("/m.gguf")).unwrap();
+        m.touch();
+        tokio::time::sleep(Duration::from_secs(301)).await;
+        assert!(!m.is_loaded());
+        m.get(Path::new("/m.gguf")).unwrap();
+        assert_eq!(loads.load(Ordering::SeqCst), 2);
     }
 }
