@@ -48,6 +48,85 @@ function renderAt(path: string) {
 }
 
 describe("AskScreen", () => {
+  it("input_is_empty_as_soon_as_the_question_is_sent", async () => {
+    let resolve: (a: typeof answer) => void = () => {};
+    responses.ask = () => new Promise((r) => { resolve = r; });
+    renderAt("/ask");
+    const box = screen.getByLabelText("Ask about your meetings") as HTMLInputElement;
+    fireEvent.change(box, { target: { value: "price?" } });
+    fireEvent.submit(box.closest("form")!);
+    expect(box.value).toBe("");
+    expect(await screen.findByRole("status")).toBeInTheDocument();
+    expect(screen.getByText("price?", { selector: ".question-bubble" })).toBeInTheDocument();
+    resolve(answer);
+    expect(await screen.findByText("Acme thinks the price is fair for the first year.")).toBeInTheDocument();
+    expect(box.value).toBe("");
+  });
+
+  it("failed_question_retries_without_typing_again", async () => {
+    responses.ask = () => Promise.reject({ code: "network", message: "network or provider error: timeout" });
+    renderAt("/ask");
+    const box = screen.getByLabelText("Ask about your meetings") as HTMLInputElement;
+    fireEvent.change(box, { target: { value: "price?" } });
+    fireEvent.submit(box.closest("form")!);
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(box.value).toBe("");
+    responses.ask = answer;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Acme thinks the price is fair for the first year.")).toBeInTheDocument();
+    expect(askCalls().map((a) => (a as { question: string }).question)).toEqual(["price?", "price?"]);
+  });
+
+  it("typing_while_loading_keeps_new_text_after_the_answer", async () => {
+    let resolve: (a: typeof answer) => void = () => {};
+    responses.ask = () => new Promise((r) => { resolve = r; });
+    renderAt("/ask");
+    const box = screen.getByLabelText("Ask about your meetings") as HTMLInputElement;
+    fireEvent.change(box, { target: { value: "price?" } });
+    fireEvent.submit(box.closest("form")!);
+    await screen.findByRole("status");
+    fireEvent.change(box, { target: { value: "next one" } });
+    resolve(answer);
+    expect(await screen.findByText("Acme thinks the price is fair for the first year.")).toBeInTheDocument();
+    expect(box.value).toBe("next one");
+  });
+
+  it("double_enter_sends_one_question", async () => {
+    responses.ask = () => new Promise(() => {});
+    renderAt("/ask");
+    const box = screen.getByLabelText("Ask about your meetings") as HTMLInputElement;
+    fireEvent.change(box, { target: { value: "price?" } });
+    fireEvent.submit(box.closest("form")!);
+    fireEvent.submit(box.closest("form")!);
+    expect(askCalls()).toHaveLength(1);
+  });
+
+  it("spaces_only_question_sends_nothing_and_keeps_the_spaces", () => {
+    renderAt("/ask");
+    const box = screen.getByLabelText("Ask about your meetings") as HTMLInputElement;
+    fireEvent.change(box, { target: { value: "   " } });
+    fireEvent.submit(box.closest("form")!);
+    expect(askCalls()).toHaveLength(0);
+    expect(box.value).toBe("   ");
+  });
+
+  it("query_param_asks_once_and_input_is_empty", async () => {
+    renderAt("/ask?q=price%3F");
+    expect(await screen.findByText("Acme thinks the price is fair for the first year.")).toBeInTheDocument();
+    expect(askCalls()).toHaveLength(1);
+    expect((screen.getByLabelText("Ask about your meetings") as HTMLInputElement).value).toBe("");
+  });
+
+  it("new_question_empties_the_typed_text", async () => {
+    renderAt("/ask/2");
+    await screen.findByText("Ten percent off.");
+    const box = screen.getByLabelText("Ask about your meetings") as HTMLInputElement;
+    fireEvent.change(box, { target: { value: "draft" } });
+    fireEvent.click(screen.getByRole("button", { name: "New question" }));
+    expect(box.value).toBe("");
+    expect(box).toHaveFocus();
+  });
+
   it("ask_sends_question_and_range", async () => {
     renderAt("/ask");
     const ask = screen.getByRole("button", { name: "Ask" });

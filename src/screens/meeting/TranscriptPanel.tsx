@@ -9,6 +9,7 @@ type Props = { meetingId: number; lines: TranscriptLine[]; onHide: () => void };
 export function TranscriptPanel({ meetingId, lines, onHide }: Props) {
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState<string | null>(null);
+  const [asked, setAsked] = useState("");
   const [asking, setAsking] = useState(false);
   const [failed, setFailed] = useState<{ question: string; message: string } | null>(null);
   const listRef = useRef<HTMLOListElement>(null);
@@ -27,12 +28,12 @@ export function TranscriptPanel({ meetingId, lines, onHide }: Props) {
   const send = async (text: string) => {
     const q = text.trim();
     if (!q) return;
+    setAsked(q);
     setAsking(true);
     setFailed(null);
     try {
       const result = await api.ask(q, "all", meetingId);
       setAnswer(result.answer);
-      setQuestion("");
     } catch (err) {
       setAnswer(null);
       setFailed({ question: q, message: errorMessage(err) });
@@ -43,6 +44,9 @@ export function TranscriptPanel({ meetingId, lines, onHide }: Props) {
 
   const ask = (e: FormEvent) => {
     e.preventDefault();
+    if (!question.trim() || asking) return;
+    // The input empties now; a failed question retries from `failed`.
+    setQuestion("");
     void send(question);
   };
 
@@ -67,6 +71,7 @@ export function TranscriptPanel({ meetingId, lines, onHide }: Props) {
       </ol>
       {(asking || answer) && (
         <div role="status" className="panel-answer">
+          <div className="question-bubble">{asked}</div>
           {asking ? <p className="muted">Reading this meeting…</p> : <AnswerText text={answer ?? ""} />}
         </div>
       )}

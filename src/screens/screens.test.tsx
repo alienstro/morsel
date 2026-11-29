@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetModelDownloads } from "../lib/localModel";
 import { emit, invoke, resetTauri, responses } from "../test/tauri";
@@ -79,6 +79,11 @@ describe("HomeScreen notes sign", () => {
   });
 });
 
+function Back() {
+  const navigate = useNavigate();
+  return <button type="button" onClick={() => navigate(-1)}>Back</button>;
+}
+
 describe("HomeScreen ask box", () => {
   it("home_cmd_k_focuses_ask_box", async () => {
     renderAt("/");
@@ -89,6 +94,22 @@ describe("HomeScreen ask box", () => {
     fireEvent.submit(box.closest("form")!);
     expect(await screen.findByText("ask page")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByLabelText("Ask about any meeting")).not.toBeInTheDocument());
+  });
+
+  it("home_ask_box_is_empty_when_the_user_comes_back", async () => {
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <Routes>
+          <Route path="/" element={<HomeScreen />} />
+          <Route path="/ask" element={<Back />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const box = await screen.findByLabelText("Ask about any meeting");
+    fireEvent.change(box, { target: { value: "open action items" } });
+    fireEvent.submit(box.closest("form")!);
+    fireEvent.click(await screen.findByRole("button", { name: "Back" }));
+    expect(((await screen.findByLabelText("Ask about any meeting")) as HTMLInputElement).value).toBe("");
   });
 });
 

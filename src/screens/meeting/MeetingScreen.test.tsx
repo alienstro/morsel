@@ -268,6 +268,35 @@ describe("MeetingScreen", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Others are not recorded");
   });
 
+  it("meeting_panel_input_is_empty_as_soon_as_the_question_is_sent", async () => {
+    let resolve: (a: unknown) => void = () => {};
+    responses.ask = () => new Promise((r) => { resolve = r; });
+    await renderScreen();
+    const box = screen.getByLabelText("Ask about this meeting") as HTMLInputElement;
+    fireEvent.change(box, { target: { value: "Who is blocked?" } });
+    fireEvent.submit(box.closest("form")!);
+    expect(box.value).toBe("");
+    expect(await screen.findByText("Reading this meeting…")).toBeInTheDocument();
+    expect(screen.getByText("Who is blocked?", { selector: ".question-bubble" })).toBeInTheDocument();
+    resolve({ id: null, question: "Who is blocked?", answer: "Leo is blocked on the API.", sources: [] });
+    expect(await screen.findByText("Leo is blocked on the API.")).toBeInTheDocument();
+    expect(box.value).toBe("");
+  });
+
+  it("meeting_panel_failed_question_retries_with_an_empty_input", async () => {
+    responses.ask = () => Promise.reject({ code: "network", message: "network or provider error: timeout" });
+    await renderScreen();
+    const box = screen.getByLabelText("Ask about this meeting") as HTMLInputElement;
+    fireEvent.change(box, { target: { value: "What is next?" } });
+    fireEvent.submit(box.closest("form")!);
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(box.value).toBe("");
+    responses.ask = { id: null, question: "What is next?", answer: "Ship the beta.", sources: [] };
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Ship the beta.")).toBeInTheDocument();
+    expect(invoke).toHaveBeenLastCalledWith("ask", { question: "What is next?", range: "all", meetingId: 1 });
+  });
+
   it("meeting_panel_asks_about_this_meeting", async () => {
     responses.ask = { id: null, question: "Who is blocked?", answer: "Leo is blocked on the API.", sources: [] };
     await renderScreen();
