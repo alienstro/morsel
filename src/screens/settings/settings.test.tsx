@@ -51,18 +51,26 @@ describe("Settings", () => {
     renderAt("/settings/privacy");
     const nav = screen.getByRole("navigation", { name: "Settings" });
     expect(within(nav).getAllByRole("link").map((l) => l.textContent)).toEqual([
-      "Back to Morsel", "Models", "Transcription", "Calendar", "Privacy and data", "Shortcuts",
+      "Back to Morsel", "Models", "Calendar", "Privacy and data", "Shortcuts",
     ]);
     expect(within(nav).getByRole("link", { name: "Privacy and data" })).toHaveAttribute("aria-current", "page");
     fireEvent.click(within(nav).getByRole("link", { name: "Back to Morsel" }));
     expect(await screen.findByText("home page")).toBeInTheDocument();
   });
 
+  it("models_page_opens_from_transcription_hash", async () => {
+    renderAt("/settings/models#transcription");
+    const nav = screen.getByRole("navigation", { name: "Settings" });
+    expect(within(nav).getByRole("link", { name: "Models" })).toHaveAttribute("aria-current", "page");
+    expect(await screen.findByLabelText('Meeting language ("auto" detects it)')).toBeInTheDocument();
+  });
+
   it("models_edits_ask_before_leaving", async () => {
     renderAt("/settings/models");
     fireEvent.change(await screen.findByLabelText('Meeting language ("auto" detects it)'), { target: { value: "en" } });
     const nav = screen.getByRole("navigation", { name: "Settings" });
-    fireEvent.click(within(nav).getByRole("link", { name: "Transcription" }));
+    expect(within(nav).queryByRole("link", { name: "Transcription" })).not.toBeInTheDocument();
+    fireEvent.click(within(nav).getByRole("link", { name: "Models" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     fireEvent.click(within(nav).getByRole("link", { name: "Privacy and data" }));
     const dialog = screen.getByRole("dialog", { name: "Discard your changes?" });
