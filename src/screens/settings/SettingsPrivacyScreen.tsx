@@ -86,7 +86,7 @@ export function SettingsPrivacyScreen() {
       {confirming && (
         <ConfirmDialog
           title="Delete all data?"
-          body="Morsel deletes every note, rough note, transcript, meeting audio, question and setting, and the API keys in the Keychain. You cannot undo this."
+          body="Morsel deletes every note, rough note, transcript, meeting audio, question and setting, and the API keys on this Mac. You cannot undo this."
           confirmLabel="Delete all data"
           onConfirm={deleteAll}
           onCancel={() => setConfirming(false)}

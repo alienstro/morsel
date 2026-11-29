@@ -36,6 +36,12 @@ function renderStep() {
 }
 
 describe("CalendarPanel", () => {
+  it("panel_says_the_saved_key_is_on_this_mac", async () => {
+    responses.calendar_status = { hasKey: true, google: none, outlook: none };
+    renderStep();
+    expect(await screen.findByPlaceholderText("Saved on this Mac. Type a new key to change it.")).toBeInTheDocument();
+  });
+
   it("panel_saves_the_composio_key", async () => {
     renderStep();
     expect(await screen.findByRole("button", { name: "Connect Google Calendar" })).toBeDisabled();
