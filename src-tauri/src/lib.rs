@@ -17,6 +17,7 @@ pub mod session;
 pub mod settings;
 pub mod shortcut;
 pub mod transcribe;
+pub mod tray;
 pub mod types;
 
 use calendar::service::CalendarService;
@@ -168,6 +169,9 @@ fn setup<R: Runtime>(app: &mut tauri::App<R>) -> Result<(), Box<dyn std::error::
         eprintln!("cannot register the global shortcut {saved_shortcut}: {err}");
     }
     calendar::reminder::start_reminder_loop(app.handle().clone());
+    if let Err(err) = tray::setup(app.handle()) {
+        eprintln!("cannot create the menu bar icon: {err}");
+    }
     let handle = app.handle().clone();
     app.deep_link().on_open_url(move |event| {
         let from_calendar = event
