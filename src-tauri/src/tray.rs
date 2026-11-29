@@ -161,6 +161,12 @@ async fn quit<R: Runtime>(app: &AppHandle<R>) {
         // can report that it is not visible, so do not skip the request for that.
         tokio::time::sleep(FLUSH_GRACE).await;
     }
+    // Free the models off the async thread; `RunEvent::Exit` frees again, which does not wait again.
+    let freeing = app.clone();
+    let _ = tokio::task::spawn_blocking(move || {
+        freeing.state::<AppState>().free_models();
+    })
+    .await;
     app.exit(0);
 }
 

@@ -857,6 +857,23 @@ impl AppState {
         Ok(rows.len() as u32)
     }
 
+    /// Stops the notes jobs and frees the local models. Call it before the process exits.
+    /// Blocks for up to `SHUTDOWN_WAIT` for each model on the first call (a repeat call does not
+    /// wait again): call it from a blocking context or the exit hook.
+    pub fn free_models(&self) -> bool {
+        for token in self.notes_jobs.lock().expect("jobs lock").values() {
+            token.cancel();
+        }
+        let freed = crate::model_manager::free_all_models(
+            &[&*self.notes_model, &*self.search_model],
+            crate::model_manager::SHUTDOWN_WAIT,
+        );
+        if !freed {
+            eprintln!("a local model job did not end before the exit: the exit may assert");
+        }
+        freed
+    }
+
     /// Deletes every meeting, note, question, usage row, setting and key, and resets the templates.
     pub async fn delete_all_data(&self) -> Result<()> {
         let session = self.session.lock().await;
