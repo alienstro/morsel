@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { closeHidesWindow } from "../../lib/window";
 import { Link, useNavigate, useParams } from "react-router";
 import {
   api, clock, errorMessage, onLevels, onStatus, onTranscript,
@@ -131,7 +132,12 @@ export function MeetingScreen() {
     window.addEventListener("beforeunload", onUnload);
     let offClose = Promise.resolve(() => {});
     try {
-      offClose = getCurrentWindow().onCloseRequested(flush).catch(() => () => {});
+      offClose = getCurrentWindow().onCloseRequested(async (event) => {
+        await flush();
+        // Tauri destroys the window after this handler unless told not to. On macOS the backend
+        // hides it instead, so that it can come back from the menu bar icon.
+        if (closeHidesWindow()) event.preventDefault();
+      }).catch(() => () => {});
     } catch {
       // Not in the Tauri webview, for example the browser stand-in.
     }

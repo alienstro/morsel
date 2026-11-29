@@ -2,6 +2,7 @@
 
 use crate::commands::AppState;
 use crate::events::STATUS;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -122,28 +123,52 @@ async fn refresh<R: Runtime>(app: &AppHandle<R>) {
     let _ = tray.set_title(title(state));
 }
 
-/// Quits like closing the window does: stops a running recording so that its audio files get
-/// their final header, then closes the main window, so the screen saves the notes that the user
-/// typed. When the last window closes, the app exits.
+static QUITTING: AtomicBool = AtomicBool::new(false);
+/// How long the open meeting screen gets to save typed notes after the close request.
+const FLUSH_GRACE: std::time::Duration = std::time::Duration::from_millis(1000);
+
+/// True for the first caller only, so that a quit runs its steps one time.
+fn claim_quit() -> bool {
+    !QUITTING.swap(true, Ordering::SeqCst)
+}
+
+pub fn is_quitting() -> bool {
+    QUITTING.load(Ordering::SeqCst)
+}
+
+/// Starts the quit, from the menu or from Cmd+Q. A second request while one runs does nothing.
+pub fn request_quit<R: Runtime>(app: &AppHandle<R>) {
+    if !claim_quit() {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move { quit(&app).await });
+}
+
+/// Stops a running recording so that its audio files get their final header, lets the
+/// main window save the typed notes, then exits. Closing the window no longer exits the app, so
+/// this exits itself.
 async fn quit<R: Runtime>(app: &AppHandle<R>) {
     if app.state::<AppState>().recording_state().await != RecState::Idle
         && let Err(err) = app.state::<AppState>().stop_meeting().await
     {
         eprintln!("cannot stop the recording before quit: {err}");
     }
-    match app.get_webview_window("main") {
-        Some(main) if main.close().is_ok() => {}
-        _ => app.exit(0),
+    if let Some(main) = app.get_webview_window("main")
+        && main.close().is_ok()
+    {
+        // The meeting screen saves its notes when it gets the close request. A minimized window
+        // can report that it is not visible, so do not skip the request for that.
+        tokio::time::sleep(FLUSH_GRACE).await;
     }
+    app.exit(0);
 }
 
 fn run_action<R: Runtime>(app: &AppHandle<R>, action: TrayAction) {
     let app = app.clone();
     match action {
         TrayAction::Open => crate::show_main(&app),
-        TrayAction::Quit => {
-            tauri::async_runtime::spawn(async move { quit(&app).await });
-        }
+        TrayAction::Quit => request_quit(&app),
         TrayAction::Start => {
             tauri::async_runtime::spawn(async move { crate::shortcut::start_or_open(&app).await });
         }
@@ -243,6 +268,15 @@ mod tests {
         assert_eq!(title(RecState::Idle), None);
         assert!(title(RecState::Recording).is_some());
         assert_ne!(title(RecState::Paused), title(RecState::Recording));
+    }
+
+    #[test]
+    fn quit_runs_its_steps_only_once() {
+        QUITTING.store(false, Ordering::SeqCst);
+        assert!(claim_quit());
+        assert!(!claim_quit());
+        assert!(is_quitting());
+        QUITTING.store(false, Ordering::SeqCst);
     }
 
     #[test]

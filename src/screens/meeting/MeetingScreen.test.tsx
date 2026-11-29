@@ -8,10 +8,11 @@ import "../../styles/tokens.css";
 
 vi.mock("@tauri-apps/api/core", async () => ({ invoke: (await import("../../test/tauri")).invoke }));
 vi.mock("@tauri-apps/api/event", async () => ({ listen: (await import("../../test/tauri")).listen }));
-const win = vi.hoisted(() => ({ onClose: [] as Array<() => Promise<void>> }));
+type CloseHandler = (event?: { preventDefault: () => void }) => Promise<void>;
+const win = vi.hoisted(() => ({ onClose: [] as CloseHandler[] }));
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({
-    onCloseRequested: async (handler: () => Promise<void>) => {
+    onCloseRequested: async (handler: CloseHandler) => {
       win.onClose.push(handler);
       return () => { win.onClose = win.onClose.filter((h) => h !== handler); };
     },
@@ -56,6 +57,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 /** Renders at a fixed start time. Fake timers still move with real time, so `findBy` works. */
@@ -220,6 +222,25 @@ describe("MeetingScreen", () => {
     fireEvent.change(screen.getByLabelText("Rough notes"), { target: { value: "owner is Sam" } });
     await expect(win.onClose[0]()).resolves.toBeUndefined();
     expect(invoke).toHaveBeenCalledWith("save_user_notes", { meetingId: 1, body: "owner is Sam" });
+  });
+
+  it("window_close_on_macos_saves_then_keeps_the_window_for_the_backend_to_hide", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)");
+    await renderScreen();
+    await waitFor(() => expect(win.onClose).toHaveLength(1));
+    fireEvent.change(screen.getByLabelText("Rough notes"), { target: { value: "owner is Sam" } });
+    const event = { preventDefault: vi.fn() };
+    await win.onClose[0](event);
+    expect(invoke).toHaveBeenCalledWith("save_user_notes", { meetingId: 1, body: "owner is Sam" });
+    expect(event.preventDefault).toHaveBeenCalled();
+  });
+
+  it("window_close_elsewhere_does_not_prevent_the_close", async () => {
+    await renderScreen();
+    await waitFor(() => expect(win.onClose).toHaveLength(1));
+    const event = { preventDefault: vi.fn() };
+    await win.onClose[0](event);
+    expect(event.preventDefault).not.toHaveBeenCalled();
   });
 
   it("stop_saves_notes_then_writes_then_navigates", async () => {
