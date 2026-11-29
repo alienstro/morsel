@@ -37,7 +37,7 @@ export function AiStep() {
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) => setSettings({ ...settings, [key]: value });
   const provider = settings.notesBaseUrl === OPENROUTER ? "openrouter" : "custom";
 
-  /** Saves the settings and the keys that the user typed. Keys go only to the Keychain. */
+  /** Saves the settings and the keys that the user typed. Keys go only to the owner-only key file on this Mac. */
   const persist = async () => {
     await api.saveSettings(settings);
     if (notesKey.trim()) await api.setApiKey("notes_api_key", notesKey.trim());
@@ -200,7 +200,7 @@ export function AiStep() {
               <button type="button" className="btn" onClick={test} disabled={busy}>Test connection</button>
               {message && <span role={message.ok ? "status" : "alert"} className={message.ok ? "perm-ok" : "error-text small"}>{message.text}</span>}
             </div>
-            <p className="muted small" style={{ margin: 0 }}>Morsel keeps your key in the macOS Keychain.</p>
+            <p className="muted small" style={{ margin: 0 }}>Morsel keeps your key on this Mac.</p>
           </>
         )}
       </section>

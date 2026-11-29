@@ -35,7 +35,7 @@ function KeyField({ account, label }: KeyFieldProps) {
       setValue("");
       const has = await api.hasApiKey(account);
       setSaved(has);
-      setMessage(has ? "Saved in the Keychain." : "The key is not saved.");
+      setMessage(has ? "Saved on this Mac." : "The key is not saved.");
     } catch (e) {
       setMessage(errorMessage(e));
     }
@@ -66,7 +66,7 @@ function KeyField({ account, label }: KeyFieldProps) {
       {confirming && (
         <ConfirmDialog
           title={`Remove the ${label}?`}
-          body="Morsel deletes this key from the Keychain. You cannot undo this."
+          body="Morsel deletes this key from this Mac. You cannot undo this."
           confirmLabel="Remove key"
           onConfirm={remove}
           onCancel={() => setConfirming(false)}

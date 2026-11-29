@@ -127,6 +127,8 @@ describe("Settings", () => {
     const dialog = screen.getByRole("dialog", { name: "Delete all data?" });
     expect(within(dialog).getByText(/You cannot undo this./)).toBeInTheDocument();
     expect(within(dialog).getByText(/meeting audio/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/the API keys on this Mac\./)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Keychain/)).not.toBeInTheDocument();
     expect(invoke.mock.calls.some(([c]) => c === "delete_all_data")).toBe(false);
     responses.data_info = { path: DATA, notes: 0, bytes: 40_960 };
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete all data" }));

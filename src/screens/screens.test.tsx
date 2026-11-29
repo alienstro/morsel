@@ -204,7 +204,7 @@ describe("SettingsModelsScreen", () => {
     expect(invoke).not.toHaveBeenCalledWith("set_api_key", expect.anything());
     fireEvent.change(field.getByLabelText(label), { target: { value: "sk-new" } });
     fireEvent.click(save);
-    expect(await field.findByText("Saved in the Keychain.")).toBeInTheDocument();
+    expect(await field.findByText("Saved on this Mac.")).toBeInTheDocument();
     expect(invoke).toHaveBeenCalledWith("set_api_key", { account, key: "sk-new" });
   });
 
@@ -216,6 +216,7 @@ describe("SettingsModelsScreen", () => {
     expect(invoke).not.toHaveBeenCalledWith("set_api_key", expect.anything());
     fireEvent.click(field.getByRole("button", { name: "Remove key" }));
     const dialog = screen.getByRole("dialog", { name: `Remove the ${label}?` });
+    expect(within(dialog).getByText(/deletes this key from this Mac\./)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove key" }));
     expect(await field.findByText("The key is removed.")).toBeInTheDocument();
     expect(invoke).toHaveBeenCalledWith("set_api_key", { account, key: "" });

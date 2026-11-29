@@ -75,7 +75,7 @@ export function CalendarPanel() {
         <div className="row">
           <input
             id="composio-key" type="password" className="text-input" autoComplete="off"
-            placeholder={status.hasKey ? "Saved in the Keychain. Type a new key to change it." : ""}
+            placeholder={status.hasKey ? "Saved on this Mac. Type a new key to change it." : ""}
             value={key} onChange={(e) => setKey(e.target.value)}
           />
           <button type="submit" className="btn" disabled={!key.trim()}>Save key</button>
