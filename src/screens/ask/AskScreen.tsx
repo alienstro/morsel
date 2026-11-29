@@ -37,7 +37,6 @@ export function AskScreen() {
       if (result.id !== null) setEarlier((prev) => [result, ...prev.filter((a) => a.id !== result.id)].slice(0, HISTORY));
       if (mine !== turn.current) return;
       setAnswer(result);
-      setQuestion("");
       if (result.id !== null) navigate(`/ask/${result.id}`, { replace: true });
     } catch (e) {
       if (mine === turn.current) {
@@ -97,6 +96,9 @@ export function AskScreen() {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (!question.trim() || pending !== null) return;
+    // The input empties now; a failed question retries from `failed`.
+    setQuestion("");
     void send(question, range);
   };
 
