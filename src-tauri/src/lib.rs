@@ -221,6 +221,79 @@ pub fn show_main<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+/// What closing a window does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseAction {
+    /// Keep the window and hide it, so that the menu bar icon can bring it back.
+    Hide,
+    /// Close it as usual.
+    Allow,
+}
+
+/// On macOS, closing the main window hides it: Morsel keeps running in the menu bar.
+/// Other windows (the reminder) and other systems close as before.
+/// Keep in step with `closeHidesWindow` in `src/lib/window.ts`.
+pub fn close_action(label: &str, macos: bool) -> CloseAction {
+    if macos && label == "main" {
+        CloseAction::Hide
+    } else {
+        CloseAction::Allow
+    }
+}
+
+/// What to do when the app is about to exit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExitAction {
+    Allow,
+    /// Stop a running recording, then exit.
+    BeginQuit,
+    /// A quit is already running.
+    Wait,
+}
+
+/// An exit with a code was asked for by code: the tray quit (after the recording stopped) or the
+/// update restart. An exit without a code is Cmd+Q or the last window closing: the recording must
+/// stop before the app exits.
+pub fn exit_action(code: Option<i32>, quitting: bool) -> ExitAction {
+    match (code, quitting) {
+        (Some(_), _) => ExitAction::Allow,
+        (None, false) => ExitAction::BeginQuit,
+        (None, true) => ExitAction::Wait,
+    }
+}
+
+fn on_run_event<R: Runtime>(app: &AppHandle<R>, event: tauri::RunEvent) {
+    match event {
+        tauri::RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::CloseRequested { api, .. },
+            ..
+        } if close_action(&label, cfg!(target_os = "macos")) == CloseAction::Hide => {
+            api.prevent_close();
+            if let Some(window) = app.get_webview_window(&label) {
+                let _ = window.hide();
+            }
+        }
+        // A click on the Dock icon, with the main window hidden, brings it back.
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::Reopen {
+            has_visible_windows: false,
+            ..
+        } => show_main(app),
+        tauri::RunEvent::ExitRequested { code, api, .. } => {
+            match exit_action(code, tray::is_quitting()) {
+                ExitAction::Allow => {}
+                ExitAction::BeginQuit => {
+                    api.prevent_exit();
+                    tray::request_quit(app);
+                }
+                ExitAction::Wait => api.prevent_exit(),
+            }
+        }
+        _ => {}
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // The updater reads its public key from tauri.conf.json, so only the real app adds it.
@@ -228,8 +301,9 @@ pub fn run() {
     configure(tauri::Builder::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(setup)
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(on_run_event);
 }
 
 #[cfg(test)]
@@ -239,6 +313,42 @@ mod tests {
         let app = super::configure(tauri::test::mock_builder())
             .build(tauri::test::mock_context(tauri::test::noop_assets()));
         assert!(app.is_ok());
+    }
+
+    use super::{CloseAction, ExitAction, close_action, exit_action};
+
+    #[test]
+    fn closing_the_main_window_on_macos_hides_it() {
+        assert_eq!(close_action("main", true), CloseAction::Hide);
+    }
+
+    #[test]
+    fn closing_the_main_window_elsewhere_stays_as_it_was() {
+        assert_eq!(close_action("main", false), CloseAction::Allow);
+    }
+
+    #[test]
+    fn closing_the_reminder_window_is_never_hidden() {
+        assert_eq!(close_action("reminder", true), CloseAction::Allow);
+        assert_eq!(close_action("reminder", false), CloseAction::Allow);
+    }
+
+    #[test]
+    fn an_exit_with_a_code_is_allowed() {
+        // `app.exit(0)` from the tray, and the update restart (`RESTART_EXIT_CODE`).
+        assert_eq!(exit_action(Some(0), false), ExitAction::Allow);
+        assert_eq!(exit_action(Some(0), true), ExitAction::Allow);
+        assert_eq!(
+            exit_action(Some(tauri::RESTART_EXIT_CODE), false),
+            ExitAction::Allow
+        );
+    }
+
+    #[test]
+    fn an_exit_without_a_code_runs_the_quit_steps_once() {
+        // Cmd+Q, or the last window closing: stop a recording first, then exit.
+        assert_eq!(exit_action(None, false), ExitAction::BeginQuit);
+        assert_eq!(exit_action(None, true), ExitAction::Wait);
     }
 
     /// The command names inside the first `[ ... ]` after `marker`, without module paths.
