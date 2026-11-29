@@ -6,6 +6,7 @@ use crate::db::templates::GENERAL_ID;
 use crate::types::{MeetingId, MorselError, Result};
 use std::str::FromStr;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,20 +53,53 @@ pub fn on_shortcut<R: Runtime>(app: &AppHandle<R>, state: ShortcutState) {
         return;
     }
     let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        let meetings = app.state::<AppState>();
-        let id = match shortcut_action(meetings.recording_meeting().await) {
-            ShortcutAction::OpenLive(id) => Ok(id),
-            ShortcutAction::StartNew => meetings.start_meeting(None, GENERAL_ID).await,
-        };
-        crate::show_main(&app);
-        match id {
-            Ok(id) => {
-                let _ = app.emit_to("main", OPEN_MEETING, serde_json::json!({ "id": id }));
-            }
-            Err(err) => eprintln!("the shortcut could not start a meeting: {err}"),
+    tauri::async_runtime::spawn(async move { start_or_open(&app).await });
+}
+
+/// The text for a user when a note cannot start. Same words as the main window.
+pub fn start_failure_text(err: &MorselError) -> String {
+    match err {
+        MorselError::MicPermissionDenied => {
+            "Morsel has no microphone permission. Turn it on in System Settings, then try again."
+                .into()
         }
-    });
+        MorselError::SystemAudioPermissionDenied => {
+            "Morsel has no system audio permission. Turn it on in System Settings, then try again."
+                .into()
+        }
+        other => format!("Morsel could not start a note: {other}"),
+    }
+}
+
+/// The shared "Start a note": open the live meeting if one records, else start one, then show
+/// it in the main window. The shortcut and the menu bar icon both call this.
+pub async fn start_or_open<R: Runtime>(app: &AppHandle<R>) {
+    let meetings = app.state::<AppState>();
+    let id = match shortcut_action(meetings.recording_meeting().await) {
+        ShortcutAction::OpenLive(id) => Ok(id),
+        ShortcutAction::StartNew => match meetings.start_meeting(None, GENERAL_ID).await {
+            // A second click came in before the first start ended: open that meeting.
+            Err(MorselError::AlreadyRecording) => meetings
+                .recording_meeting()
+                .await
+                .ok_or(MorselError::AlreadyRecording),
+            other => other,
+        },
+    };
+    crate::show_main(app);
+    match id {
+        Ok(id) => {
+            let _ = app.emit_to("main", OPEN_MEETING, serde_json::json!({ "id": id }));
+        }
+        Err(err) => {
+            eprintln!("could not start a meeting: {err}");
+            app.dialog()
+                .message(start_failure_text(&err))
+                .kind(MessageDialogKind::Error)
+                .title("Morsel")
+                .show(|_| {});
+        }
+    }
 }
 
 /// Checks and registers a new shortcut, then saves it. A refused shortcut keeps the old one.
@@ -92,6 +126,15 @@ mod tests {
     fn shortcut_while_recording_opens_the_live_meeting() {
         assert_eq!(shortcut_action(Some(7)), ShortcutAction::OpenLive(7));
         assert_eq!(shortcut_action(None), ShortcutAction::StartNew);
+    }
+
+    #[test]
+    fn a_refused_microphone_gets_the_window_text() {
+        assert_eq!(
+            start_failure_text(&MorselError::MicPermissionDenied),
+            "Morsel has no microphone permission. Turn it on in System Settings, then try again."
+        );
+        assert!(start_failure_text(&MorselError::Audio("x".into())).contains("could not start"));
     }
 
     #[test]

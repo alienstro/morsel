@@ -458,6 +458,16 @@ impl AppState {
         self.session.lock().await.as_ref().map(|s| s.id())
     }
 
+    /// What the menu bar icon shows: no meeting, a recording, or a paused one.
+    pub async fn recording_state(&self) -> crate::tray::RecState {
+        use crate::tray::RecState;
+        match self.session.lock().await.as_ref() {
+            None => RecState::Idle,
+            Some(s) if s.is_paused() => RecState::Paused,
+            Some(_) => RecState::Recording,
+        }
+    }
+
     pub async fn pause_meeting(&self) -> Result<()> {
         self.session
             .lock()
@@ -1728,6 +1738,21 @@ mod tests {
         assert_eq!(s.recording_meeting().await, Some(id));
         s.stop_meeting().await.unwrap();
         assert_eq!(s.recording_meeting().await, None);
+    }
+
+    #[tokio::test]
+    async fn recording_state_follows_pause_resume_and_stop() {
+        use crate::tray::RecState;
+        let (_d, s) = state();
+        assert_eq!(s.recording_state().await, RecState::Idle);
+        s.start_meeting(None, 1).await.unwrap();
+        assert_eq!(s.recording_state().await, RecState::Recording);
+        s.pause_meeting().await.unwrap();
+        assert_eq!(s.recording_state().await, RecState::Paused);
+        s.resume_meeting().await.unwrap();
+        assert_eq!(s.recording_state().await, RecState::Recording);
+        s.stop_meeting().await.unwrap();
+        assert_eq!(s.recording_state().await, RecState::Idle);
     }
 
     #[tokio::test]
