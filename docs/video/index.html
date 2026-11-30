@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <script src="assets/gsap.min.js"></script>
+    <style>
+      @font-face { font-family: Inter; font-weight: 400; src: url(assets/fonts/inter-latin-400-normal.woff2) format("woff2"); }
+      @font-face { font-family: Inter; font-weight: 500; src: url(assets/fonts/inter-latin-500-normal.woff2) format("woff2"); }
+      @font-face { font-family: Inter; font-weight: 600; src: url(assets/fonts/inter-latin-600-normal.woff2) format("woff2"); }
+      @font-face { font-family: "EB Garamond"; font-weight: 400; src: url(assets/fonts/eb-garamond-latin-400-normal.woff2) format("woff2"); }
+      @font-face { font-family: "EB Garamond"; font-weight: 500; src: url(assets/fonts/eb-garamond-latin-500-normal.woff2) format("woff2"); }
+      @font-face { font-family: "EB Garamond"; font-weight: 400; font-style: italic; src: url(assets/fonts/eb-garamond-latin-400-italic.woff2) format("woff2"); }
+
+      /* Tokens copied from src/styles/tokens.css, plus the logo's orange. */
+      :root {
+        --bg: #eeefea; --surface: #fafaf7; --surface-sunk: #f4f5f0; --text: #22261f;
+        --muted: #5d6354; --border: #d5d8cd; --recording: #a2513c; --accent-dot: #d9826a;
+        --orange: #d5582a; --cream: #faf3e6;
+        --font-ui: Inter, system-ui, sans-serif; --font-serif: "EB Garamond", Georgia, serif;
+        --radius-card: 12px; --radius-control: 7px;
+      }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body { width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); color: var(--text); font: 400 13px/1.4 var(--font-ui); }
+      #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); }
+      .serif { font-family: var(--font-serif); }
+      .muted { color: var(--muted); }
+      .abs { position: absolute; }
+
+      /* ---------- App window (native 1000x580, scaled 1.4x) ---------- */
+      #stage { position: absolute; left: 110px; top: 190px; width: 1000px; height: 520px; opacity: 0; }
+      #win { position: absolute; inset: 0; background: var(--bg); border-radius: 12px; box-shadow: 0 30px 80px rgba(34,38,31,.22), 0 0 0 1px var(--border); overflow: hidden; display: flex; flex-direction: column; }
+      .titlebar { height: 36px; flex-shrink: 0; display: flex; align-items: center; justify-content: flex-end; padding: 0 14px; font-size: 11px; color: var(--muted); position: relative; }
+      .lights { position: absolute; left: 14px; display: flex; gap: 7px; }
+      .lights i { width: 11px; height: 11px; border-radius: 50%; background: #d5d8cd; display: block; }
+      .shell-body { flex-grow: 1; display: flex; min-height: 0; }
+      .sidebar { width: 208px; flex-shrink: 0; padding: 6px 8px 12px 12px; display: flex; flex-direction: column; gap: 14px; }
+      .sidebar-head { display: flex; align-items: center; gap: 6px; padding: 0 6px; }
+      .brand { flex-grow: 1; font-family: var(--font-serif); font-size: 20px; line-height: 1; }
+      .icon-btn { width: 28px; height: 28px; border-radius: 7px; background: var(--text); color: var(--surface); display: flex; align-items: center; justify-content: center; }
+      .nav-group { display: flex; flex-direction: column; gap: 1px; }
+      .nav-label { font-size: 11px; color: var(--muted); padding: 0 8px 4px; }
+      .nav-link { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border-radius: 7px; }
+      .nav-link.on { background: var(--surface); font-weight: 500; }
+      .nav-link .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--recording); flex-shrink: 0; }
+      .content { flex-grow: 1; min-width: 0; padding: 0 8px 8px 0; display: flex; }
+      .surface { position: relative; flex-grow: 1; background: var(--surface); border-radius: var(--radius-card); overflow: hidden; }
+      .screen { position: absolute; inset: 0; opacity: 0; }
+      .btn { white-space: nowrap; height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: 7px; font: 500 12px var(--font-ui); display: inline-flex; align-items: center; gap: 6px; background: transparent; }
+      .btn-primary { background: var(--text); color: var(--surface); border-color: var(--text); }
+      .chip { padding: 1px 6px; border: 1px solid var(--border); border-radius: 5px; }
+
+      /* meeting */
+      .toolbar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; }
+      .rec-status { display: flex; align-items: center; gap: 10px; min-height: 28px; padding: 0 4px; font-size: 12px; flex-grow: 1; }
+      .rec-label { font-weight: 500; color: var(--recording); }
+      .rec-status .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--recording); }
+      .level { display: inline-flex; align-items: center; gap: 4px; }
+      .bars { display: inline-flex; align-items: flex-end; gap: 1px; height: 10px; }
+      .bars span { width: 2px; height: 10px; background: var(--muted); transform-origin: bottom; transform: scaleY(.2); display: block; }
+      .tabular { font-variant-numeric: tabular-nums; }
+      .meeting-split { position: absolute; inset: 44px 0 0 0; display: flex; }
+      .meeting-article { flex: 1 1 0; min-width: 0; padding: 14px 26px; display: flex; flex-direction: column; gap: 8px; }
+      .meeting-title { font: 400 26px/1.15 var(--font-serif); }
+      .meeting-meta { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+      .notepad { padding-top: 8px; font: 400 17px/1.65 var(--font-serif); min-height: 140px; }
+      .notepad .caret { display: inline-block; width: 1.5px; height: 16px; background: var(--text); vertical-align: -2px; margin-left: 1px; }
+      .small { font-size: 11px; }
+      .tx-panel { width: 320px; flex-shrink: 0; padding: 0 14px 10px 4px; display: flex; flex-direction: column; gap: 10px; }
+      .tx-head { display: flex; align-items: center; padding: 0 4px; }
+      .tx-title { font-size: 12px; font-weight: 600; flex-grow: 1; }
+      .tx-lines { list-style: none; padding: 0 4px; display: flex; flex-direction: column; gap: 10px; font-size: 12.5px; line-height: 1.5; }
+      .tx-line { display: flex; flex-direction: column; gap: 1px; opacity: 0; }
+      .tx-you { padding-left: 8px; border-left: 2px solid var(--recording); }
+      .ask-box { margin-top: auto; display: flex; gap: 6px; align-items: center; background: var(--bg); border-radius: 9px; padding: 3px 3px 3px 10px; }
+      .ask-box span { height: 28px; line-height: 28px; font-size: 12.5px; color: var(--muted); }
+
+      /* note */
+      .page { padding: 22px 30px; display: flex; flex-direction: column; gap: 10px; }
+      .page-title { font: 400 26px/1.15 var(--font-serif); }
+      .row { display: flex; align-items: center; gap: 8px; }
+      .rough { font: 400 17px/1.6 var(--font-serif); padding: 8px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+      .legend { display: flex; gap: 14px; }
+      .legend span::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; background: var(--text); }
+      .legend .morsel::before { background: var(--muted); }
+      .note-body { font: 400 17px/1.5 var(--font-serif); }
+      .note-body .m { color: var(--muted); }
+      .note-heading { font: 600 13px var(--font-ui); margin: 12px 0 3px; }
+      .task { display: flex; gap: 8px; align-items: baseline; list-style: none; }
+      .task i { width: 11px; height: 11px; border: 1.5px solid var(--muted); border-radius: 3px; display: inline-block; flex-shrink: 0; transform: translateY(1px); }
+      .reveal { opacity: 0; }
+
+      /* ask */
+      .ask-layout { position: absolute; inset: 0; display: flex; }
+      .ask-history { width: 190px; flex-shrink: 0; padding: 24px 10px; border-right: 1px solid var(--border); display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+      .ask-history div.h { height: 26px; line-height: 26px; padding: 0 8px; border-radius: 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .ask-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+      .ask-thread { flex-grow: 1; padding: 24px 28px 8px; display: flex; flex-direction: column; gap: 14px; }
+      .ask-thread h1 { font: 400 24px var(--font-serif); }
+      .question-bubble { align-self: flex-end; max-width: 80%; padding: 8px 12px; border-radius: 10px; background: var(--bg); }
+      .answer-text { font: 400 17px/1.55 var(--font-serif); }
+      .sources { display: flex; gap: 6px; }
+      .source-link { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; border: 1px solid var(--border); border-radius: 7px; font-size: 12px; white-space: nowrap; }
+      .ask-form { margin: 0 16px 14px; display: flex; align-items: center; gap: 6px; background: var(--bg); border-radius: 9px; padding: 3px 3px 3px 10px; }
+      .ask-form .inp { flex-grow: 1; height: 28px; line-height: 28px; font-size: 13px; }
+      .sel { height: 26px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); font-size: 12px; display: flex; align-items: center; }
+
+      /* ---------- Video chrome ---------- */
+      #intro, #outro { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px; background: var(--bg); opacity: 0; }
+      #intro img, #outro img { width: 300px; height: 300px; border-radius: 66px; box-shadow: 0 24px 60px rgba(213,88,42,.28); }
+      .wordmark { font: 500 120px/1 var(--font-serif); letter-spacing: -0.01em; }
+      .tagline { font: 400 40px/1.3 var(--font-serif); font-style: italic; color: var(--muted); }
+      .cap { position: absolute; left: 110px; width: 1700px; top: 44px; opacity: 0; }
+      .cap h2 { font: 500 64px/1.05 var(--font-serif); letter-spacing: -0.01em; }
+      .cap h2 b { font-weight: 500; color: var(--orange); }
+      .cap p { margin-top: 8px; font: 400 28px/1.3 var(--font-ui); color: var(--muted); }
+      .pills { position: absolute; right: 110px; top: 50px; display: flex; gap: 14px; opacity: 0; }
+      .pill { font: 500 24px var(--font-ui); padding: 9px 20px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); color: var(--text); }
+      .pill.hot { background: var(--orange); border-color: var(--orange); color: var(--cream); }
+      #privacy { position: absolute; inset: 0; background: var(--text); color: var(--cream); opacity: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 38px; text-align: center; }
+      #privacy h2 { font: 500 96px/1.05 var(--font-serif); max-width: 1500px; }
+      #privacy h2 em { color: #f08a5d; font-style: italic; font-weight: 400; }
+      #privacy .models { display: flex; gap: 16px; }
+      #privacy .models span { font: 500 26px var(--font-ui); padding: 12px 24px; border-radius: 999px; border: 1px solid rgba(250,243,230,.35); }
+      #privacy .note { font: 400 30px var(--font-ui); color: rgba(250,243,230,.75); }
+      .repo { font: 500 44px var(--font-ui); padding: 14px 34px; border-radius: 14px; background: var(--text); color: var(--cream); }
+      .sub { font: 400 28px var(--font-ui); color: var(--muted); }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="39.5" data-width="1920" data-height="1080" data-fps="30">
+
+      <!-- ===== Caption + app window (4s to 30s) ===== -->
+      <div id="caps">
+        <div class="cap" id="cap1"><h2>Record the <b>call</b></h2><p>Your microphone and the sound of the other people, on one note.</p></div>
+        <div class="cap" id="cap2"><h2>Transcribed <b>on your Mac</b></h2><p>Whisper large-v3-turbo writes the transcript during the meeting, in English and Tagalog.</p></div>
+        <div class="cap" id="cap3"><h2>Rough notes in, <b>finished notes</b> out</h2><p>Morsel adds the details from the transcript. Your own words stay in black.</p></div>
+        <div class="cap" id="cap4"><h2>Ask Morsel <b>about any meeting</b></h2><p>Answers come from your notes and transcripts, with the meetings named.</p></div>
+      </div>
+
+      <div id="stage">
+        <div id="win">
+          <div class="titlebar">
+            <div class="lights"><i></i><i></i><i></i></div>
+            Audio stays on this Mac
+          </div>
+          <div class="shell-body">
+            <nav class="sidebar">
+              <div class="sidebar-head">
+                <span class="brand">Morsel</span>
+                <span class="icon-btn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg></span>
+              </div>
+              <div class="nav-group">
+                <div class="nav-link" id="nav-home"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 11l8-6 8 6v9H4z" /></svg>Home</div>
+                <div class="nav-link" id="nav-notes"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h9l4 4v14H6z" /><path d="M9 12h7M9 16h5" /></svg>Notes</div>
+                <div class="nav-link"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="2" /><path d="M4 10h16M10 10v10" /></svg>Templates</div>
+                <div class="nav-link" id="nav-ask"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5h16v11H9l-5 4z" /></svg>Ask Morsel</div>
+              </div>
+              <div class="nav-group">
+                <div class="nav-label">Recent</div>
+                <div class="nav-link on" id="nav-rec"><span class="dot" id="rec-dot"></span><span>Product sync</span></div>
+                <div class="nav-link muted"><span>Design review</span></div>
+              </div>
+              <span style="flex-grow:1"></span>
+              <div class="nav-link muted"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></svg>Settings</div>
+            </nav>
+            <div class="content"><div class="surface">
+
+              <!-- Meeting screen -->
+              <div class="screen" id="s-meeting">
+                <div class="toolbar">
+                  <div class="rec-status">
+                    <span class="dot"></span><span class="rec-label">Recording</span>
+                    <span class="muted tabular" id="timer">00:00</span>
+                    <span class="muted level">You <span class="bars" id="bars-you"><span></span><span></span><span></span><span></span></span></span>
+                    <span class="muted level">Others <span class="bars" id="bars-others"><span></span><span></span><span></span><span></span></span></span>
+                  </div>
+                  <span class="btn">Pause</span>
+                  <span class="btn btn-primary" id="stopbtn">Stop and write notes</span>
+                </div>
+                <div class="meeting-split">
+                  <article class="meeting-article">
+                    <h1 class="meeting-title">Product sync</h1>
+                    <div class="meeting-meta"><span>Today</span><span class="chip">General</span></div>
+                    <div class="notepad" id="notepad"></div>
+                    <p class="muted small" id="hint">Write rough points. When you stop, Morsel adds the details from the transcript.</p>
+                  </article>
+                  <aside class="tx-panel">
+                    <div class="tx-head"><h2 class="tx-title">Transcript</h2></div>
+                    <ol class="tx-lines" id="tx">
+                      <li class="tx-line"><span class="muted small">Others, 0:12</span><span>Can we still ship the beta by March 29?</span></li>
+                      <li class="tx-line tx-you"><span class="muted small">You, 0:19</span><span>Oo, kaya natin. Tatapusin ko ang onboarding ngayong linggo.</span></li>
+                      <li class="tx-line"><span class="muted small">Others, 0:31</span><span>Great. Miguel, please send the budget by Friday.</span></li>
+                      <li class="tx-line"><span class="muted small">Others, 0:38</span><span>Sige, ipapadala ko bukas.</span></li>
+                    </ol>
+                    <div class="ask-box"><span>Ask about this meeting</span></div>
+                  </aside>
+                </div>
+              </div>
+
+              <!-- Note screen -->
+              <div class="screen" id="s-note">
+                <div class="page">
+                  <h1 class="page-title">Product sync</h1>
+                  <div class="row muted small"><span>Today</span><span class="chip">General</span></div>
+                  <div class="row"><span class="btn">Copy</span><span class="btn">Export as Markdown</span></div>
+                  <div class="rough" id="rough">launch → March 29<br />beta by end of week<br />budget: Miguel</div>
+                  <p class="legend small"><span>Written by you</span><span class="morsel">Added by Morsel</span></p>
+                  <div class="note-body">
+                    <h2 class="note-heading reveal n1">Summary</h2>
+                    <p class="m reveal n1">The launch moves to March 29. The beta ships by the end of the week.</p>
+                    <h2 class="note-heading reveal n2">Decisions</h2>
+                    <p class="m reveal n2">Launch moves to March 29.</p>
+                    <h2 class="note-heading reveal n3">Action items</h2>
+                    <ul>
+                      <li class="task m reveal n3"><i></i><span>Miguel: send the budget by Friday.</span></li>
+                      <li class="task m reveal n4"><i></i><span>Ana: finish the onboarding this week.</span></li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Ask screen -->
+              <div class="screen" id="s-ask">
+                <div class="ask-layout">
+                  <nav class="ask-history">
+                    <div class="nav-label">Earlier questions</div>
+                    <div class="h">Who owns the budget?</div>
+                    <div class="h">What did design decide?</div>
+                  </nav>
+                  <div class="ask-main">
+                    <div class="ask-thread">
+                      <h1>Ask Morsel</h1>
+                      <div class="question-bubble reveal" id="qbubble">When did we move the launch?</div>
+                      <div class="answer-text reveal" id="answer">The launch moves to March 29. Miguel sends the budget by Friday.</div>
+                      <div class="reveal" id="sources">
+                        <div class="muted" style="font-size:12px;margin-bottom:4px">From 1 meeting</div>
+                        <div class="sources"><span class="source-link"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z" /></svg>Product sync</span></div>
+                      </div>
+                    </div>
+                    <div class="ask-form">
+                      <span class="inp" id="askinp"><span id="asktext" class="muted">Ask about your meetings</span></span>
+                      <span class="sel">All meetings</span>
+                      <span class="btn btn-primary" id="askbtn">Ask</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+            </div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pills" id="pills">
+        <span class="pill hot">On this Mac</span><span class="pill">English</span><span class="pill">Tagalog</span><span class="pill">Whisper large-v3-turbo</span>
+      </div>
+
+      <!-- ===== Privacy ===== -->
+      <div id="privacy">
+        <h2>Your meetings stay <em>on your Mac.</em></h2>
+        <div class="models"><span>Transcript</span><span>Notes</span><span>Ask answers</span></div>
+        <div class="note">Local models, downloaded once. Cloud is optional.</div>
+      </div>
+
+      <!-- ===== Intro / outro ===== -->
+      <div id="intro">
+        <img src="assets/logo.png" alt="Morsel logo" id="logo1" />
+        <div class="wordmark" id="wm1">Morsel</div>
+        <div class="tagline" id="tag1">Private meeting notes for your Mac</div>
+      </div>
+      <div id="outro">
+        <img src="assets/logo.png" alt="Morsel logo" id="logo2" style="width:220px;height:220px;border-radius:48px" />
+        <div class="wordmark" id="wm2" style="font-size:96px">Morsel</div>
+        <div class="repo" id="repo">github.com/alienstro/morsel</div>
+        <div class="sub" id="sub2">For macOS 14.2 or later. Apple Silicon.</div>
+      </div>
+    </div>
+
+    <script>
+      window.__timelines = window.__timelines || {};
+      const tl = gsap.timeline({ paused: true, defaults: { ease: "power3.out" } });
+      const fade = (sel, t, d = 0.5, extra = {}) => tl.fromTo(sel, { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: d, ...extra }, t);
+      const out = (sel, t, d = 0.4) => tl.to(sel, { opacity: 0, duration: d, ease: "power2.in" }, t);
+      // Seek-safe typing: a tween on a number sets the text on every update.
+      const type = (el, text, t, dur, caretSel) => {
+        const o = { n: 0 };
+        tl.to(o, { n: text.length, duration: dur, ease: "none", onUpdate: () => { el.innerHTML = text.slice(0, Math.round(o.n)).replace(/\n/g, "<br>"); } }, t);
+      };
+
+      // ---- 0-4s intro ----
+      tl.set("#intro", { opacity: 1 }, 0);
+      tl.fromTo("#logo1", { scale: 0.85 }, { scale: 1, duration: 0.9, ease: "back.out(1.6)" }, 0);
+      fade("#wm1", 0.8, 0.6);
+      fade("#tag1", 1.4, 0.6);
+      out("#intro", 3.6, 0.4);
+
+      // ---- window + shared state ----
+      tl.set("#stage", { scale: 1.7, transformOrigin: "0 0" }, 0);
+      tl.fromTo("#stage", { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 0.7 }, 3.8);
+
+      // ---- 4-10s record ----
+      tl.set("#s-meeting", { opacity: 1 }, 4);
+      fade("#cap1", 4.1, 0.5);
+      const timer = document.getElementById("timer");
+      const tm = { s: 0 };
+      tl.to(tm, { s: 44, duration: 13.5, ease: "none", onUpdate: () => { const s = Math.floor(tm.s); timer.textContent = `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; } }, 4);
+      // level bars: finite, deterministic wobble
+      ["#bars-you", "#bars-others"].forEach((sel, k) => {
+        document.querySelectorAll(sel + " span").forEach((b, i) => {
+          for (let c = 0; c < 28; c++) {
+            const h = 0.2 + ((c * 7 + i * 5 + k * 3) % 9) / 10;
+            tl.to(b, { scaleY: Math.min(1, h), duration: 0.18, ease: "none" }, 4 + c * 0.5 + i * 0.04 + k * 0.11);
+          }
+        });
+      });
+      tl.fromTo("#rec-dot", { opacity: 1 }, { opacity: 0.25, duration: 0.5, repeat: 25, yoyo: true, ease: "none" }, 4);
+      type(document.getElementById("notepad"), "launch → March 29\nbeta by end of week\nbudget: Miguel", 5, 4.2);
+
+      // ---- 10-17s transcription ----
+      out("#cap1", 9.2, 0.3);
+      fade("#cap2", 9.5, 0.5);
+      tl.to("#pills", { opacity: 1, duration: 0.5 }, 9.9);
+      tl.fromTo("#pills .pill", { y: 12 }, { y: 0, stagger: 0.12, duration: 0.4 }, 9.9);
+      [10.6, 12.4, 14.2, 15.6].forEach((t, i) => tl.fromTo(`#tx .tx-line:nth-child(${i + 1})`, { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.5 }, t));
+
+      // ---- 17-24s notes ----
+      out("#cap2", 16.6, 0.3);
+      out("#pills", 16.6, 0.3);
+      tl.to("#stopbtn", { scale: 0.94, duration: 0.15, yoyo: true, repeat: 1 }, 16.5);
+      tl.to("#s-meeting", { opacity: 0, duration: 0.35, ease: "power2.in" }, 17);
+      tl.set("#nav-rec", { className: "nav-link on" }, 17);
+      tl.set("#rec-dot", { opacity: 0 }, 17);
+      tl.fromTo("#s-note", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.5 }, 17.2);
+      fade("#cap3", 17.2, 0.5);
+      [[18.4, ".n1"], [19.6, ".n2"], [20.8, ".n3"], [21.8, ".n4"]].forEach(([t, s]) => tl.fromTo(s, { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.5 }, t));
+      
+      // ---- 24-30s ask ----
+      out("#cap3", 24.4, 0.3);
+      tl.to("#s-note", { opacity: 0, duration: 0.35, ease: "power2.in" }, 24.5);
+      tl.set("#nav-rec", { className: "nav-link" }, 24.7);
+      tl.set("#nav-ask", { className: "nav-link on" }, 24.7);
+      tl.fromTo("#s-ask", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.5 }, 24.8);
+      fade("#cap4", 24.8, 0.5);
+      const asktext = document.getElementById("asktext");
+      const q = "When did we move the launch?";
+      const qo = { n: 0 };
+            tl.to(qo, { n: q.length, duration: 1.3, ease: "none", onUpdate: () => { const n = Math.round(qo.n); asktext.textContent = n ? q.slice(0, n) : "Ask about your meetings"; asktext.className = n ? "" : "muted"; } }, 25.6);
+      tl.to("#askbtn", { scale: 0.93, duration: 0.15, yoyo: true, repeat: 1 }, 27.1);
+      tl.set("#asktext", { textContent: "Ask about your meetings", className: "muted" }, 27.35);
+      tl.fromTo("#qbubble", { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.4 }, 27.3);
+      tl.fromTo("#answer", { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.6 }, 28);
+      tl.fromTo("#sources", { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.5 }, 29);
+
+      // ---- 30-34s privacy ----
+      out("#cap4", 31.6, 0.3);
+      tl.to("#stage", { opacity: 0, duration: 0.4, ease: "power2.in" }, 31.7);
+      tl.to("#privacy", { opacity: 1, duration: 0.5 }, 32);
+      tl.fromTo("#privacy h2", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.7 }, 32.2);
+      tl.fromTo("#privacy .models span", { opacity: 0, y: 12 }, { opacity: 1, y: 0, stagger: 0.15, duration: 0.4 }, 33.1);
+      tl.fromTo("#privacy .note", { opacity: 0 }, { opacity: 1, duration: 0.5 }, 33.8);
+      out("#privacy", 36.2, 0.5);
+
+      // ---- 34-38s outro ----
+      tl.set("#outro", { opacity: 1 }, 36);
+      tl.fromTo("#outro > *", { opacity: 0, y: 16 }, { opacity: 1, y: 0, stagger: 0.18, duration: 0.6 }, 36.2);
+
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

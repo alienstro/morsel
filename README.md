@@ -2,6 +2,10 @@
 
 Morsel is a meeting-notes app for macOS. It records a meeting, writes the transcript on the Mac, and turns your rough notes into finished notes. You can then ask questions about all your meetings with Ask.
 
+[![Morsel demo: record a call, transcribe it on the Mac, get notes, ask questions](docs/media/morsel-demo.gif)](docs/media/morsel-demo.mp4)
+
+*A 40-second tour. Click the picture to play the video.*
+
 Meeting content is private. By default, the transcript, the notes and the Ask answers stay on the Mac. You can select a cloud model in Settings.
 
 ## What Morsel does
