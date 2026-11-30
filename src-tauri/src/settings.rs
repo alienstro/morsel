@@ -50,7 +50,7 @@ impl TranscribeTiming {
     }
 }
 
-/// Settings never hold an API key. Keys live in the Keychain (see `secrets`).
+/// Settings never hold an API key. Keys live in an owner-only file (see `secrets`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {

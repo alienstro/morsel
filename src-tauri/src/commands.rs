@@ -458,6 +458,16 @@ impl AppState {
         self.session.lock().await.as_ref().map(|s| s.id())
     }
 
+    /// What the menu bar icon shows: no meeting, a recording, or a paused one.
+    pub async fn recording_state(&self) -> crate::tray::RecState {
+        use crate::tray::RecState;
+        match self.session.lock().await.as_ref() {
+            None => RecState::Idle,
+            Some(s) if s.is_paused() => RecState::Paused,
+            Some(_) => RecState::Recording,
+        }
+    }
+
     pub async fn pause_meeting(&self) -> Result<()> {
         self.session
             .lock()
@@ -845,6 +855,23 @@ impl AppState {
             )?;
         }
         Ok(rows.len() as u32)
+    }
+
+    /// Stops the notes jobs and frees the local models. Call it before the process exits.
+    /// Blocks for up to `SHUTDOWN_WAIT` for each model on the first call (a repeat call does not
+    /// wait again): call it from a blocking context or the exit hook.
+    pub fn free_models(&self) -> bool {
+        for token in self.notes_jobs.lock().expect("jobs lock").values() {
+            token.cancel();
+        }
+        let freed = crate::model_manager::free_all_models(
+            &[&*self.notes_model, &*self.search_model],
+            crate::model_manager::SHUTDOWN_WAIT,
+        );
+        if !freed {
+            eprintln!("a local model job did not end before the exit: the exit may assert");
+        }
+        freed
     }
 
     /// Deletes every meeting, note, question, usage row, setting and key, and resets the templates.
@@ -1728,6 +1755,21 @@ mod tests {
         assert_eq!(s.recording_meeting().await, Some(id));
         s.stop_meeting().await.unwrap();
         assert_eq!(s.recording_meeting().await, None);
+    }
+
+    #[tokio::test]
+    async fn recording_state_follows_pause_resume_and_stop() {
+        use crate::tray::RecState;
+        let (_d, s) = state();
+        assert_eq!(s.recording_state().await, RecState::Idle);
+        s.start_meeting(None, 1).await.unwrap();
+        assert_eq!(s.recording_state().await, RecState::Recording);
+        s.pause_meeting().await.unwrap();
+        assert_eq!(s.recording_state().await, RecState::Paused);
+        s.resume_meeting().await.unwrap();
+        assert_eq!(s.recording_state().await, RecState::Recording);
+        s.stop_meeting().await.unwrap();
+        assert_eq!(s.recording_state().await, RecState::Idle);
     }
 
     #[tokio::test]

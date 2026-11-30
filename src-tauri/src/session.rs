@@ -167,6 +167,10 @@ impl MeetingSession {
         self.timing
     }
 
+    pub fn is_paused(&self) -> bool {
+        self.paused.load(Ordering::SeqCst)
+    }
+
     pub fn pause(&self) -> Result<()> {
         self.paused.store(true, Ordering::SeqCst);
         self.set_status(MeetingStatus::Paused)

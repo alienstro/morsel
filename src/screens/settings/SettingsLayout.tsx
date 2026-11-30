@@ -17,7 +17,6 @@ export function SettingsLayout() {
           <div className="nav-group">
             <div className="nav-label">Settings</div>
             <NavLink to="/settings/models" end className="nav-link">Models</NavLink>
-            <Link to="/settings/models#transcription" className="nav-link">Transcription</Link>
             <NavLink to="/settings/calendar" className="nav-link">Calendar</NavLink>
             <NavLink to="/settings/privacy" className="nav-link">Privacy and data</NavLink>
             <NavLink to="/settings/shortcuts" className="nav-link">Shortcuts</NavLink>

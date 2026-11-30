@@ -102,6 +102,8 @@ describe("AI step", () => {
     renderAt("/welcome/2");
     expect(await screen.findByText("Step 2 of 3")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("radio", { name: /^Cloud.*your own key/ }));
+    expect(screen.getByText("Morsel keeps your key on this Mac.")).toBeInTheDocument();
+    expect(screen.queryByText(/Keychain/)).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("API key"), { target: { value: "sk-test" } });
     fireEvent.change(screen.getByLabelText("Model"), { target: { value: "provider/model" } });
     fireEvent.click(screen.getByRole("button", { name: "Test connection" }));

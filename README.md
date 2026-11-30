@@ -10,6 +10,7 @@ Meeting content is private. By default, the transcript, the notes and the Ask an
 - **Transcribes** on the Mac with Whisper large-v3-turbo, in English and Tagalog, during the meeting or after it.
 - **Writes notes** from the transcript and your rough notes, with a template that you select.
 - **Answers questions** with Ask. Ask finds the best parts of all meetings by keywords and by meaning, and names the meetings that it used.
+- **Sits in the menu bar.** The Morsel icon opens the app, starts, pauses, resumes and stops a note, and quits. Closing the window keeps Morsel and its icon running on macOS; use "Quit Morsel" or Cmd+Q to quit.
 - **Reminds you** of meetings from Google Calendar or Outlook, through Composio.
 - **Updates itself** when a new release is published.
 

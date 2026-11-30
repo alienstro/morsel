@@ -8,10 +8,11 @@ import "../../styles/tokens.css";
 
 vi.mock("@tauri-apps/api/core", async () => ({ invoke: (await import("../../test/tauri")).invoke }));
 vi.mock("@tauri-apps/api/event", async () => ({ listen: (await import("../../test/tauri")).listen }));
-const win = vi.hoisted(() => ({ onClose: [] as Array<() => Promise<void>> }));
+type CloseHandler = (event?: { preventDefault: () => void }) => Promise<void>;
+const win = vi.hoisted(() => ({ onClose: [] as CloseHandler[] }));
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({
-    onCloseRequested: async (handler: () => Promise<void>) => {
+    onCloseRequested: async (handler: CloseHandler) => {
       win.onClose.push(handler);
       return () => { win.onClose = win.onClose.filter((h) => h !== handler); };
     },
@@ -56,6 +57,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 /** Renders at a fixed start time. Fake timers still move with real time, so `findBy` works. */
@@ -222,6 +224,25 @@ describe("MeetingScreen", () => {
     expect(invoke).toHaveBeenCalledWith("save_user_notes", { meetingId: 1, body: "owner is Sam" });
   });
 
+  it("window_close_on_macos_saves_then_keeps_the_window_for_the_backend_to_hide", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)");
+    await renderScreen();
+    await waitFor(() => expect(win.onClose).toHaveLength(1));
+    fireEvent.change(screen.getByLabelText("Rough notes"), { target: { value: "owner is Sam" } });
+    const event = { preventDefault: vi.fn() };
+    await win.onClose[0](event);
+    expect(invoke).toHaveBeenCalledWith("save_user_notes", { meetingId: 1, body: "owner is Sam" });
+    expect(event.preventDefault).toHaveBeenCalled();
+  });
+
+  it("window_close_elsewhere_does_not_prevent_the_close", async () => {
+    await renderScreen();
+    await waitFor(() => expect(win.onClose).toHaveLength(1));
+    const event = { preventDefault: vi.fn() };
+    await win.onClose[0](event);
+    expect(event.preventDefault).not.toHaveBeenCalled();
+  });
+
   it("stop_saves_notes_then_writes_then_navigates", async () => {
     await renderScreen();
     fireEvent.change(screen.getByLabelText("Rough notes"), { target: { value: "ask Priya" } });
@@ -245,6 +266,35 @@ describe("MeetingScreen", () => {
     await renderScreen();
     act(() => emit("meeting://status", { meetingId: 1, status: "recording", warning: "Others are not recorded: no permission" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Others are not recorded");
+  });
+
+  it("meeting_panel_input_is_empty_as_soon_as_the_question_is_sent", async () => {
+    let resolve: (a: unknown) => void = () => {};
+    responses.ask = () => new Promise((r) => { resolve = r; });
+    await renderScreen();
+    const box = screen.getByLabelText("Ask about this meeting") as HTMLInputElement;
+    fireEvent.change(box, { target: { value: "Who is blocked?" } });
+    fireEvent.submit(box.closest("form")!);
+    expect(box.value).toBe("");
+    expect(await screen.findByText("Reading this meeting…")).toBeInTheDocument();
+    expect(screen.getByText("Who is blocked?", { selector: ".question-bubble" })).toBeInTheDocument();
+    resolve({ id: null, question: "Who is blocked?", answer: "Leo is blocked on the API.", sources: [] });
+    expect(await screen.findByText("Leo is blocked on the API.")).toBeInTheDocument();
+    expect(box.value).toBe("");
+  });
+
+  it("meeting_panel_failed_question_retries_with_an_empty_input", async () => {
+    responses.ask = () => Promise.reject({ code: "network", message: "network or provider error: timeout" });
+    await renderScreen();
+    const box = screen.getByLabelText("Ask about this meeting") as HTMLInputElement;
+    fireEvent.change(box, { target: { value: "What is next?" } });
+    fireEvent.submit(box.closest("form")!);
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(box.value).toBe("");
+    responses.ask = { id: null, question: "What is next?", answer: "Ship the beta.", sources: [] };
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Ship the beta.")).toBeInTheDocument();
+    expect(invoke).toHaveBeenLastCalledWith("ask", { question: "What is next?", range: "all", meetingId: 1 });
   });
 
   it("meeting_panel_asks_about_this_meeting", async () => {
